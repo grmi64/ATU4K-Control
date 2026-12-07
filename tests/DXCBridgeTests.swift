@@ -24,6 +24,18 @@ import Foundation
  bridge.sharing=false;precondition(bridge.snapshot()["can_bank"] as? Bool==false)
  let disabled=try await request(action,token:token);precondition(disabled==409)
  bridge.sharing=true;var fresh=state;fresh["request"]=2;bridge.publish(fresh);let staleGeneration=try await request(action,token:token);precondition(staleGeneration==409)
- bridge.stop();print("DXC bridge checks passed: isolated loopback HTTP, host/origin/token guards, motor permission, bank acknowledgement dispatch, duplicate/replay rejection, sharing-off and old-session rejection. No USB access.")
+ let usbGeneration=bridge.snapshot()["generation"] as? String
+ var viaBridge=fresh;viaBridge["mode"]="bridge";bridge.publish(viaBridge)
+ let bridgeBank=bridge.snapshot()
+ precondition((bridgeBank["generation"] as? String) != usbGeneration)
+ precondition(bridgeBank["can_bank"] as? Bool==true && bridgeBank["can_recall"] as? Bool==false)
+ viaBridge["motorEnabled"]=true;bridge.publish(viaBridge)
+ let authorized=bridge.snapshot()
+ var bridgeRecall=recall;bridgeRecall["id"]=UUID().uuidString;bridgeRecall["generation"]=authorized["generation"]
+ let missingRF=try await request(bridgeRecall,token:token);precondition(missingRF==409)
+ bridge.perform={value,done in precondition(value["mode"] as? String=="bridge" && value["rf_off"] as? Bool==true);done(true)}
+ bridgeRecall["rf_off"]=true
+ let acceptedBridge=try await request(bridgeRecall,token:token);precondition(acceptedBridge==202)
+ bridge.stop();print("DXC bridge checks passed: local USB and Station Bridge gates, readback dispatch, sharing and duplicate protection. No USB access.")
  }
 }

@@ -22,11 +22,13 @@ final class DXCBridge {
  var sharing:Bool{get{lock.lock();defer{lock.unlock()};return sharingValue}set{lock.lock();sharingValue=newValue;lock.unlock()}}
  var refresh:((@escaping()->Void)->Void)?
  var perform:(([String:Any],@escaping(Bool)->Void)->Void)?
- func publish(_ value:[String:Any]){lock.lock();defer{lock.unlock()};let old=state["request"] as? Int;state=value;updated=Date();if old != value["request"] as? Int{seen=[];pending=false};if let action=value["receipt"] as? [String:Any],action["id"] as? String==activeID,let status=action["status"] as? String,status != "pending"{pending=false}}
+ func publish(_ value:[String:Any]){lock.lock();defer{lock.unlock()};let sameSource=state["mode"] as? String == value["mode"] as? String && state["request"] as? Int == value["request"] as? Int;state=value;updated=Date();if !sameSource{seen=[];pending=false;activeID=""};if let action=value["receipt"] as? [String:Any],action["id"] as? String==activeID,let status=action["status"] as? String,status != "pending"{pending=false}}
  func snapshot()->[String:Any]{lock.lock();defer{lock.unlock()};var result=state
   let fresh=Date().timeIntervalSince(updated)<4
-  result["schema_version"]=1;result["model"]="ATU4K";result["sharing"]=sharingValue;result["fresh"]=fresh;result["generation"]=session+"-"+String(state["request"] as? Int ?? -1);result["control_token"]=token
-  result["can_bank"]=sharingValue && fresh && state["mode"] as? String=="usb" && state["connected"] as? Bool==true && state["memoryEnabled"] as? Bool==true && state["busy"] as? Bool==false && !pending
+  let mode=state["mode"] as? String
+  let sourceID=mode=="bridge" ? "1" : "0"
+  result["schema_version"]=1;result["model"]="ATU4K";result["sharing"]=sharingValue;result["fresh"]=fresh;result["generation"]=session+"-"+String(state["request"] as? Int ?? -1)+"-"+sourceID;result["control_token"]=token
+  result["can_bank"]=sharingValue && fresh && (mode=="usb" || mode=="bridge") && state["connected"] as? Bool==true && state["memoryEnabled"] as? Bool==true && state["busy"] as? Bool==false && !pending
   result["can_recall"]=result["can_bank"] as? Bool==true && state["motorEnabled"] as? Bool==true
   result["pending"]=pending || state["busy"] as? Bool==true
   if !sharingValue {return ["schema_version":1,"model":"ATU4K","sharing":false,"fresh":false,"can_bank":false,"can_recall":false,"pending":false,"generation":session+"-off","control_token":token]}
@@ -47,9 +49,10 @@ final class DXCBridge {
  }}
  private func command(_ value:[String:Any],done:@escaping(Bool,String)->Void){let s=snapshot();guard let action=value["action"] as? String,["selectBank","recall"].contains(action),let id=value["id"] as? String,UUID(uuidString:id) != nil,value["generation"] as? String==s["generation"] as? String,let bank=value["bank"] as? Int,[1,2].contains(bank),value["expected_bank"] as? Int==s["bank"] as? Int,s["can_bank"] as? Bool==true else{done(false,"Controller state changed or sharing unavailable.");return}
   if action=="recall"{guard s["can_recall"] as? Bool==true,bank==s["bank"] as? Int,let slot=value["slot"] as? Int,(1...8).contains(slot) else{done(false,"Enable motor controls in ATU4K Control before recall.");return}}
+  if action=="recall",s["mode"] as? String=="bridge",value["rf_off"] as? Bool != true{done(false,"Confirm RF is off before recalling a memory.");return}
   lock.lock();guard !pending,!seen.contains(id),seen.count<4096 else{lock.unlock();done(false,"Duplicate request or controller busy.");return};seen.insert(id);activeID=id;pending=true;lock.unlock()
-  var command=value;command["request"]=s["request"]
-  DispatchQueue.main.async{[weak self] in guard let self=self else{done(false,"Controller unavailable");return};guard self.sharing,let perform=self.perform else{self.lock.lock();self.pending=false;self.lock.unlock();done(false,"Controller unavailable");return};perform(command){ok in if !ok{self.lock.lock();self.pending=false;self.lock.unlock()};done(ok,ok ? "Accepted":"Controller changed; nothing sent.")}}
+  var command=value;command["request"]=s["request"];command["mode"]=s["mode"]
+  DispatchQueue.main.async{[weak self] in guard let self=self else{done(false,"Controller unavailable");return};guard self.sharing,let perform=self.perform else{self.lock.lock();if self.activeID==id{self.pending=false};self.lock.unlock();done(false,"Controller unavailable");return};perform(command){ok in if !ok{self.lock.lock();if self.activeID==id{self.pending=false};self.lock.unlock()};done(ok,ok ? "Accepted":"Controller changed; nothing sent.")}}
  }
  private func reply(_ connection:NWConnection,_ code:Int,_ object:[String:Any]){guard let body=try? JSONSerialization.data(withJSONObject:object) else{connection.cancel();return};let header="HTTP/1.1 \(code) \(code<300 ? "OK":"Rejected")\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: \(body.count)\r\n\r\n";connection.send(content:Data(header.utf8)+body,completion:.contentProcessed{_ in connection.cancel()})}
 }
