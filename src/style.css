@@ -13,7 +13,7 @@ body.mini main{padding:10px 12px}body.mini header{margin-bottom:8px}body.mini h1
 
 body.mini #recall{display:none}body.mini .memory-actions{display:none}
 
-.usb-options{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px}.usb-options label{margin:0;font-size:11px;color:#869fb1}.usb-options select{font:inherit;font-size:11px;border:1px solid #3c5669;background:#152532;color:#dce8f1;border-radius:6px;padding:7px;max-width:100%}.usb-options>span{font-size:10px;color:#8ea6b8;flex-basis:100%}.usb-options button{padding:7px;font-size:10px}body.light .usb-options select{background:#f8fbfd;color:#20384b;border-color:#abc2d2}body.mini .usb-options{display:none}#sourceBadge{display:inline}body.mini.usb .connection{display:flex;padding:7px 0;margin-bottom:8px}body.mini.usb .connection .icon{display:none}body.mini.usb .connection span{display:none}body.mini.usb .connection b{font-size:10px}body.mini.usb .connection button{font-size:10px;padding:6px 9px}
+.usb-options{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px}.usb-options label{margin:0;font-size:11px;color:#869fb1}.usb-options select{font:inherit;font-size:11px;border:1px solid #3c5669;background:#152532;color:#dce8f1;border-radius:6px;padding:7px;max-width:100%}.usb-options>span{font-size:10px;color:#8ea6b8;flex-basis:100%}.usb-options button{padding:7px;font-size:10px}body.light .usb-options select{background:#f8fbfd;color:#20384b;border-color:#abc2d2}body.mini .usb-options{display:none}#sourceBadge{display:inline}body.mini.usb .connection:not([hidden]){display:flex;padding:7px 0;margin-bottom:8px}body.mini.usb .connection .icon{display:none}body.mini.usb .connection span{display:none}body.mini.usb .connection b{font-size:10px}body.mini.usb .connection button{font-size:10px;padding:6px 9px}
 
 .memory[data-controller-active="true"]{border-color:#6ed8b2;box-shadow:inset 3px 0 #6ed8b2;background:#1b3c37}.memory[data-controller-active="true"] .mem-no{color:#8ce4c6}body.light .memory[data-controller-active="true"]{border-color:#238365;background:#dfefe8;box-shadow:inset 3px 0 #238365}body.light .memory[data-controller-active="true"] .mem-no{color:#146c50}
 
@@ -25,7 +25,32 @@ body.usb.usb-control-ready .sim{color:#77e8b6;border-color:#359d73;background:#1
 
 #memoryRFLabel[hidden],#memoryMovementNote[hidden]{display:none}#destinationDialog select{width:100%;margin:7px 0 14px}
 
-/* Keep the selected port and its connection action together. */
-body.mini.usb .usb-options{display:flex;justify-content:flex-end;margin-bottom:7px}body.mini.usb .usb-options>:not(#connect){display:none}body.mini.usb .usb-options #connect{font-size:10px;padding:6px 9px}
+/* Keep the USB port and connection action available in Mini view. */
+body.mini.usb .usb-options { display: flex; margin-bottom: 7px; }
+body.mini.usb .usb-options #usbPort { flex: 1 1 12rem; min-width: 0; }
+body.mini.usb .usb-options #usbHelp { display: none; }
+body.mini.usb .usb-options #connect { font-size: 10px; padding: 6px 9px; }
 
 .controller-busy{position:sticky;top:8px;z-index:3;backdrop-filter:blur(12px);display:flex;align-items:center;gap:10px;padding:12px 14px;margin:0 0 14px;border:1px solid #a98036;border-radius:9px;background:#b987171c;color:#efc876}.controller-busy[hidden]{display:none}.controller-busy b,.controller-busy span:not(.busy-spinner){display:block}.controller-busy b{font-size:13px}.controller-busy div>span{font-size:11px;line-height:1.5;margin-top:4px}.busy-spinner{flex:none;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:atu-busy-spin 1s linear infinite}@keyframes atu-busy-spin{to{transform:rotate(360deg)}}body.light .controller-busy{color:#805508;background:#fff4d9;border-color:#c89b47}body.mini .controller-busy{padding:8px;gap:8px;margin-bottom:9px}body.mini .controller-busy b{font-size:11px}body.mini .controller-busy div>span{font-size:9px}@media(prefers-reduced-motion:reduce){.busy-spinner{animation:none}}
+
+#bridgePositionNote { margin: 4px 0 12px; font-size: 12px; }
+#bridgeAddress { flex: 1 1 14rem; min-width: 0; width: auto; margin: 0; }
+.bridge-status { gap: 16px; }
+.bridge-status > div > div { margin-top: 4px; font-size: 12px; opacity: .75; }
+.bridge-status dl { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; }
+.bridge-status dt { font-size: 11px; }
+.bridge-status dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; }
+.bridge-status[hidden],
+.station-bridge .connection:not(.bridge-status),
+.station-bridge:not(.bridge-jog-available) footer,
+.station-bridge .footnote { display: none; }
+body.mini.station-bridge .usb-options, body.mini.station-bridge .bridge-status:not([hidden]) { display: flex; }
+body.mini.station-bridge .motor-permission:not([hidden]) { display: flex; }
+
+#bridgeRFConfirm[hidden] { display: none; }
+
+#bridgeOperator[hidden] { display: none; }
+#bridgeOperatorMessage:not(:empty) { display: block; margin-top: 6px; font-size: 11px; }
+#bridgePresetFeedback:empty, body:not(.station-bridge) #bridgePresetFeedback { display: none; }
+#bridgePresetFeedback { margin: 8px 0; padding: 9px 12px; border: 1px solid #896d41; border-radius: 8px; background: #382c1c; color: #ffda9e; }
+body.light #bridgePresetFeedback { background: #fff4dc; color: #684614; }
