@@ -379,6 +379,14 @@ elements.motorForm.onsubmit({preventDefault(){}});
 assert.equal(resumed.window.captureDXCState().motorEnabled,true);
 assert.equal(motorPreferences.at(-1).preferredMotorAddress,preview.address);
 assert.equal(resumeMessages.length,beforePositionConfirmation,'Confirming motor settings does not send a motion command');
+const savedOnly={request:resumeRequest,status:'live',bank:2,can_jog:true,can_memory:true,
+ last_known_capacitor_steps:8201,last_known_inductor_steps:3129};
+for(const reading of [savedOnly,savedOnly,resumeReading]){
+ resumed.window.receiveStationBridge(reading);
+ assert.equal(elements.enableMotors.checked,true,'Matching live and last-known polls retain confirmed controls');
+ assert.equal(resumed.window.captureDXCState().motorEnabled,true);
+}
+assert.equal(resumeMessages.length,beforePositionConfirmation);
 elements.enableMotors.onchange();
 assert.equal(resumed.window.captureDXCState().motorEnabled,false);
 assert.equal(motorPreferences.at(-1).preferredMotorAddress,'');
@@ -450,6 +458,65 @@ assert.match(elements.selectedPositions.textContent, /Enable motor controls/);
 console.log('Operator access explains read-only presets and allows password replacement after sign-in.');
 
 const armedReading = {...live, can_jog: true, can_memory: true, capacitor_steps: 8201, inductor_steps: 3129};
+for(const changed of [{capacitor_steps:8202},{inductor_steps:undefined,last_known_inductor_steps:3130},
+ {slot:3},{bank:1},{can_jog:false},{status:'controller not responding'}]){
+ secure.window.receiveStationBridge(armedReading);
+ elements.enableMotors.onchange();
+ elements.bridgeRFOff.checked=true;
+ elements.motorForm.onsubmit({preventDefault(){}});
+ assert.equal(elements.enableMotors.checked,true);
+ secure.window.receiveStationBridge({...armedReading,...changed});
+ secure.window.receiveStationBridge(armedReading);
+ assert.equal(elements.enableMotors.checked,false,'A change or loss of access requires fresh confirmation');
+}
+const tuner={device_id:'same-tuner',initialized:true,names:Array(16).fill('')};
+const confirmed={...armedReading,slot:7,capacitor_steps:6025,inductor_steps:9099,memory_names:tuner};
+const silent={request:operatorRequest,status:'controller not responding',can_jog:true,memory_names:tuner};
+const recovered={...live,slot:7,can_jog:true,can_memory:true,memory_names:tuner,
+ last_known_capacitor_steps:6025,last_known_inductor_steps:9099};
+function simulateMissedReply(){
+ secure.window.receiveStationBridge(confirmed);
+ elements.enableMotors.onchange();
+ elements.bridgeRFOff.checked=true;
+ elements.motorForm.onsubmit({preventDefault(){}});
+ const before=operatorMessages.length;
+ for(let i=0;i<3;i++)secure.window.receiveStationBridge(silent);
+ assert.equal(elements.enableMotors.checked,true);
+ assert.equal(secure.window.captureDXCState().motorEnabled,false);
+ assert(jogs.every(button=>button.disabled));
+ assert.equal(operatorMessages.length,before);
+}
+secure.window.receiveStationBridge({...confirmed,slot:2,capacitor_steps:8201,inductor_steps:3129});
+elements.enableMotors.onchange();
+elements.bridgeRFOff.checked=true;
+elements.motorForm.onsubmit({preventDefault(){}});
+assert(secure.window.receiveDXCAction({action:'recall',mode:'bridge',request:operatorRequest,
+ id:'test-seven',bank:2,expected_bank:2,expected_slot:2,slot:7,rf_off:true}));
+secure.window.receiveStationBridgeJog({request:operatorRequest,reading:confirmed});
+assert.equal(secure.window.captureDXCState().receipt.status,'complete');
+secure.window.receiveStationBridge(silent);
+assert.equal(secure.window.captureDXCState().motorEnabled,false);
+const beforeResume=operatorMessages.length;
+secure.window.receiveStationBridge(recovered);
+assert.equal(secure.window.captureDXCState().motorEnabled,true);
+assert.equal(operatorMessages.length,beforeResume);
+elements.enableMotors.onchange();
+for(const change of [{bank:1},{slot:3},{last_known_inductor_steps:1},{last_known_capacitor_steps:null},
+ {can_jog:false},{memory_names:{...tuner,device_id:'different'}},{status:'bridge unreachable'}]){
+ simulateMissedReply();
+ secure.window.receiveStationBridge({...recovered,...change});
+ secure.window.receiveStationBridge(recovered);
+ assert.equal(elements.enableMotors.checked,false);
+}
+simulateMissedReply();
+elements.enableMotors.onchange();
+secure.window.receiveStationBridge(recovered);
+assert.equal(elements.enableMotors.checked,false);
+simulateMissedReply();
+vm.runInContext('bridgeMotorPause.until=0',secure);
+secure.window.receiveStationBridge(recovered);
+assert.equal(elements.enableMotors.checked,false);
+console.log('Short tuner silence pauses motion and checks identity, bank, slot, both counts, access and timeout without replay.');
 elements.memoryDialog.showModal = () => { elements.memoryDialog.open = true; };
 elements.memoryDialog.close = () => { elements.memoryDialog.open = false; };
 function reviewSecureRecall() {

@@ -271,6 +271,8 @@ final class StationBridgeStatus {
         }
         guard let stepper = snapshot.steppertune else { return ["status": "bridge no steppertune"] }
         var result=reading(stepper, canJog: snapshot.can_jog == true)
+        // Keep operator authorization distinct from controller responsiveness.
+        if stepper.status == "controller not responding" { result["can_jog"] = snapshot.can_jog == true }
         result["can_memory"]=snapshot.can_memory == true
         result["can_name_memory"]=snapshot.can_name_memory == true
         return result

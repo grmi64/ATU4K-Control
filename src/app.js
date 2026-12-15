@@ -7,6 +7,7 @@ let dialogMode='save';let selected=3;const $=id=>document.getElementById(id),fmt
 let pendingDestinationSave=null;let memoryEnabled=false,memoryDialogAction=null;let motorEnabled=false,motorCommandID=0,motorAckTimer=null;let usbOpening=false,usbRequest=0,usbReplyTimer=null;const replyParser=new Ladderline.ReplyParser(controller.limits);
 let bridgeMonitoring=false, bridgeRequest=0;
 let bridgeReading={status:'disconnected'};
+let bridgeMotorPause=null;
 let bridgeJogPositions=null, bridgeJogPending=null, bridgeArmContext=null, bridgeGridKey=null;
 let startupMotorAddress=window.atuStationConnection?.preferredMotorAddress||'';
 function rememberBridgeMotorControls(enabled){
@@ -294,6 +295,7 @@ function finishBridgeMemory(memory,result,next,dxcID){
   if(memory.action!=='bank'&&bridgeJogPositions){
    bridgeJogPositions={C:reading.capacitor_steps,L:reading.inductor_steps};
   }
+  if(bridgeJogPositions)bridgeJogPositions.slot=reading.slot;
   if(next&&bridgeJogPositions){requestBridgeMemory(next);return;}
   if(dxcID)dxcReceipt={id:dxcID,status:'complete'};
   const labels={bank:'Bank confirmed',recall:'Memory recalled',save:'Memory saved'};
@@ -307,9 +309,9 @@ function renderBridge(){
  document.body.classList.toggle('bridge-jog-available',canJog);
  $('bridgeControlLabel').textContent=bridgeJogPositions?'Jog enabled':canJog?'Jog available':'Read-only';
  $('sourceSubtitle').textContent=bridgeJogPositions?'RF must remain off':canJog?'Movement disabled':'Read-only';
- $('motorPermission').hidden=!canJog;
- $('motorPermissionNote').textContent=bridgeJogPositions?'RF must remain off':'Off by default · Confirm current positions before enabling';
- $('enableMotors').checked=Boolean(bridgeJogPositions);
+ $('motorPermission').hidden=!canJog&&!bridgeMotorPause;
+ $('motorPermissionNote').textContent=bridgeMotorPause?'Paused · Waiting for tuner · Keep RF off':bridgeJogPositions?'RF must remain off':'Off by default · Confirm current positions before enabling';
+ $('enableMotors').checked=Boolean(bridgeJogPositions||bridgeMotorPause);
  $('enableMotors').disabled=Boolean(bridgeJogPending)||bridgeNamePending;
  $('sourceMode').disabled=Boolean(bridgeJogPending)||bridgeNamePending;
  renderBridgeMemories();
@@ -421,6 +423,7 @@ function toggleBridge(){
  $('bridgeOperatorSignIn').disabled=false;
  $('bridgeOperatorMessage').textContent='';
  if(bridgeMonitoring){
+  bridgeMotorPause=null;
   startupMotorAddress='';
   bridgeMonitoring=false;
   bridgeImportAttempted=false;
@@ -466,6 +469,29 @@ $('bridgeAddressMode').onchange=()=>{
 setInterval(()=>{
  if(controller.mode==='bridge'&&bridgeAddressMode==='follow')postBridge({action:'profile'});
 },2500);
+function checkMotorPause(reading){
+ const silent=reading.status==='controller not responding';
+ const device=reading.memory_names?.device_id;
+ const now=Date.now();
+ if(!bridgeMotorPause&&silent&&bridgeJogPositions&&bridgeCanJog()&&!bridgeJogPending&&
+    device&&device===bridgeReading.memory_names?.device_id&&reading.can_jog===true){
+  bridgeMotorPause={device,request:bridgeRequest,bank:bridgeReading.bank,positions:bridgeJogPositions,until:now+8000};
+  bridgeJogPositions=null;
+  status('Motor controls paused','Waiting for the same tuner to respond. Keep RF off.');
+ }
+ const pause=bridgeMotorPause;
+ if(!pause)return;
+ const same=pause.request===bridgeRequest&&pause.device===device&&reading.can_jog===true&&now<pause.until;
+ if(same&&silent)return;
+ bridgeMotorPause=null;
+ // Only restore the previously confirmed pair. A status poll never issues commands.
+ if(same&&reading.status==='live'&&reading.bank===pause.bank&&
+    (reading.slot??null)===(pause.positions.slot??null)&&['C','L'].every(axis=>
+      (bridgeAxisReading(axis,reading)??bridgeSavedReading(axis,reading))===pause.positions[axis])){
+  bridgeJogPositions=pause.positions;
+  status('Motor controls resumed','Tuner responded with matching settings. Keep RF off.');
+ }else status('Motor controls locked','Verify the current positions before enabling again.',true);
+}
 window.receiveStationBridge=reading=>{
  if(controller.mode!=='bridge'||!bridgeMonitoring||reading.request!==bridgeRequest)return;
  if(reading.status==='bridge invalid address')bridgeMonitoring=false;
@@ -475,15 +501,20 @@ window.receiveStationBridge=reading=>{
   controller.bank=reading.bank;
   selected=-1;
  }
- if(bridgeJogPositions&&(!reading.can_jog||reading.status!=='live'||reading.bank!==bridgeReading.bank||
-    (reading.slot!==undefined&&reading.slot!==bridgeReading.slot)||
+ const resuming=Boolean(bridgeMotorPause);
+ checkMotorPause(reading);
+ // A normal poll can omit the active slot and report only saved step counts.
+ // Keep the operator's confirmed values, never arm or set a target from cache.
+ if(bridgeJogPositions&&(reading.can_jog!==true||reading.status!=='live'||(!resuming&&reading.bank!==bridgeReading.bank)||
+    (reading.slot!=null&&bridgeJogPositions.slot!=null&&reading.slot!==bridgeJogPositions.slot)||
     ['C','L'].some(axis=>{
-     const value=bridgeAxisReading(axis,reading);
+     const value=bridgeAxisReading(axis,reading)??bridgeSavedReading(axis,reading);
      return Number.isInteger(value)?value!==bridgeJogPositions[axis]:Number.isInteger(bridgeAxisReading(axis));
     }))){
   bridgeJogPositions=null;
   status('Motor controls locked','Verify the current positions before enabling again.',true);
  }
+ if(bridgeJogPositions&&reading.slot!=null)bridgeJogPositions.slot=reading.slot;
  bridgeReading=reading;
  if($('memoryDialog').open&&memoryDialogAction?.request!==undefined){
   const reason=bridgePresetBlockReason(memoryDialogAction);
@@ -496,7 +527,7 @@ window.receiveStationBridge=reading=>{
  }
  renderBridge();
  if(startupMotorAddress&&startupMotorAddress===$('bridgeAddress').value.trim()&&bridgeCanJog()&&
-    !bridgeJogPositions&&!bridgeJogPending&&!bridgeNamePending&&!$('motorDialog').open){
+    !bridgeJogPositions&&!bridgeMotorPause&&!bridgeJogPending&&!bridgeNamePending&&!$('motorDialog').open){
   startupMotorAddress='';
   openMotorControls();
  }
@@ -516,8 +547,9 @@ window.receiveStationBridgeJog=result=>{
  const {axis,target,memory,next,dxcID}=bridgeJogPending;
  bridgeJogPending=null;
  if(memory){finishBridgeMemory(memory,result,next,dxcID);return;}
- if(result.reading?.status==='live'&&bridgeAxisReading(axis,result.reading)===target){
+ if(bridgeJogPositions&&result.reading?.status==='live'&&bridgeAxisReading(axis,result.reading)===target){
   bridgeJogPositions[axis]=target;
+  bridgeJogPositions.slot=result.reading.slot??bridgeJogPositions.slot;
   bridgeReading={...result.reading,can_memory:bridgeReading.can_memory,can_name_memory:bridgeReading.can_name_memory,memory_names:result.reading.memory_names||bridgeReading.memory_names};
   status('Jog confirmed',(axis==='C'?'Capacitor':'Inductor')+' confirmed at '+fmt(target)+' steps.');
  }else{
@@ -530,6 +562,7 @@ function selectSource(mode,remember=false){
  if(controller.busy||bridgeJogPending||bridgeNamePending)return;
  $('bridgeOperatorSignIn').disabled=false;
  $('bridgeOperatorMessage').textContent='';
+ bridgeMotorPause=null;
  bridgeJogPositions=null;
  bridgeImportAttempted=false;
  bridgeGridKey=null;
@@ -613,7 +646,8 @@ window.receiveUSB=event=>{
 
 $('enableMotors').onchange=()=>{
  const viaBridge=controller.mode==='bridge';
- if(viaBridge&&bridgeJogPositions){
+ if(viaBridge&&(bridgeJogPositions||bridgeMotorPause)){
+  bridgeMotorPause=null;
   bridgeJogPositions=null;
   rememberBridgeMotorControls(false);
   status('Motor controls disabled','Enable them again before jogging.');
@@ -651,7 +685,7 @@ $('motorForm').onsubmit=event=>{
      ['C','L'].some(axis=>Number.isInteger(bridgeAxisReading(axis))&&bridgeAxisReading(axis)!==positions[axis])){
    status('Motor controls disabled','The Bridge status changed. Open the enable dialog and review the latest readings.',true);
   }else{
-   bridgeJogPositions=positions;
+   bridgeJogPositions={...positions,slot:bridgeReading.slot};
    rememberBridgeMotorControls(true);
    status('Motor controls enabled',document.body.classList.contains('mini')?
     'Select the memory again to review and confirm recall.':'RF must remain off while jogging.');
